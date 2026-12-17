@@ -647,15 +647,21 @@ export async function registerGeckoqlIpcHandlers(mainWindow: BrowserWindow): Pro
     return updated;
   });
 
-  handle('runtime:status', async () => ({
-    binaryInstalled: await llamaRuntime.isInstalled(),
-    binaryPath: await llamaRuntime.getBinaryPath(),
-    instance: geckoRuntime.getCurrentInstance() || llamaRuntime.getCurrentInstance(),
-  }));
+  handle('runtime:status', async () => {
+    const geckoBin = geckoRuntime.findBinary();
+    const llamaInstalled = await llamaRuntime.isInstalled();
+    return {
+      binaryInstalled: Boolean(geckoBin) || llamaInstalled,
+      binaryPath: geckoBin || (await llamaRuntime.getBinaryPath()),
+      instance: geckoRuntime.getCurrentInstance() || llamaRuntime.getCurrentInstance(),
+    };
+  });
 
   handle('runtime:install', async () => llamaRuntime.install());
   handle('runtime:start', async ({ installationId, engine, contextSize, threads, gpuLayers, lowMemoryMode }) => {
-    return startLocalModel(installationId, { engine, contextSize, threads, gpuLayers, lowMemoryMode });
+    const chosenEngine =
+      engine || (geckoRuntime.isInstalled() ? 'local_gecko' : 'local_llama');
+    return startLocalModel(installationId, { engine: chosenEngine, contextSize, threads, gpuLayers, lowMemoryMode });
   });
   handle('runtime:stop', async () => {
     await llamaRuntime.stop();

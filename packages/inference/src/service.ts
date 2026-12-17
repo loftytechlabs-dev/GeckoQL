@@ -42,10 +42,10 @@ export class InferenceService {
     const now = Date.now();
     this.providers.set('local_llama', {
       id: 'local_llama',
-      name: 'Built-in Local Runtime (llama.cpp)',
+      name: 'Built-in Local Runtime (GGUF)',
       kind: 'local_llama',
       enabled: true,
-      isDefault: true,
+      isDefault: false,
       allowSchemaTransmission: true, // Strictly local loopback only
       createdAt: now,
       updatedAt: now,
@@ -56,7 +56,7 @@ export class InferenceService {
       kind: 'local_gecko',
       baseUrl: DEFAULT_GECKO_ENDPOINT,
       enabled: true,
-      isDefault: false,
+      isDefault: true,
       allowSchemaTransmission: true, // Strictly local loopback only
       createdAt: now,
       updatedAt: now,
@@ -81,6 +81,7 @@ export class InferenceService {
   public getDefaultProvider(): InferenceProviderConfig {
     return (
       this.listProviders().find((p) => p.isDefault && p.enabled) ||
+      this.providers.get('local_gecko') ||
       this.providers.get('local_llama')!
     );
   }

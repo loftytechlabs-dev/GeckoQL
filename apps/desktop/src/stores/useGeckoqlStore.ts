@@ -141,7 +141,7 @@ export const useGeckoqlStore = create<GeckoqlState>((set, get) => ({
   runtimeBinaryInstalled: false,
   runtimeInstance: null,
   providers: [],
-  selectedProviderId: 'local_llama',
+  selectedProviderId: 'local_gecko',
   routingPolicy: {
     mode: 'adaptive',
     preferLowMemory: false,
@@ -226,7 +226,7 @@ export const useGeckoqlStore = create<GeckoqlState>((set, get) => ({
         geckoqlApi.invoke('settings:get-all', undefined),
       ]);
 
-      const defaultProv = providers.find((p) => p.isDefault && p.enabled)?.id || 'local_llama';
+      const defaultProv = providers.find((p) => p.isDefault && p.enabled)?.id || 'local_gecko';
       const savedTheme = (settings?.theme as ThemeMode) || 'light';
 
       const initialActiveDownloads: Record<string, DownloadProgress> = {};

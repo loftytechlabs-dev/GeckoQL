@@ -287,7 +287,7 @@ export const ModelPlaygroundWorkspace: React.FC = () => {
             <span>
               Runtime:{' '}
               <strong className={runtimeBinaryInstalled ? 'text-[#107E57]' : 'text-amber-600'}>
-                {runtimeBinaryInstalled ? 'llama.cpp ready' : 'Not installed'}
+                {runtimeBinaryInstalled ? 'gecko.cpp ready' : 'Not installed'}
               </strong>
             </span>
             {hardware?.primaryGPU && (

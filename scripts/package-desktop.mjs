@@ -83,6 +83,115 @@ function buildSha256Sums() {
   console.log(`Wrote SHA256SUMS.txt for ${entries.length} release artifacts.`);
 }
 
+function hasTool(cmd, args = ['--version']) {
+  try {
+    return spawnSync(cmd, args, { stdio: 'ignore' }).status === 0;
+  } catch {
+    return false;
+  }
+}
+
+function findGeckoRepo() {
+  const candidates = [
+    path.join(rootDir, 'gecko.cpp'),
+    path.resolve(rootDir, '..', 'gecko.cpp'),
+  ];
+  return candidates.find((p) => fs.existsSync(path.join(p, 'CMakeLists.txt'))) || null;
+}
+
+function findBuiltGeckoExe(buildDir) {
+  const exeName = process.platform === 'win32' ? 'gecko.exe' : 'gecko';
+  const candidates = [
+    path.join(buildDir, exeName),
+    path.join(buildDir, 'Release', exeName),
+    path.join(buildDir, 'Debug', exeName),
+  ];
+  return candidates.find((p) => fs.existsSync(p)) || null;
+}
+
+function compileGeckoBinary(geckoRepoDir, buildDir, osxArch) {
+  const useNinja = hasTool('ninja');
+  const configArgs = [
+    '-S', geckoRepoDir,
+    '-B', buildDir,
+    ...(useNinja ? ['-G', 'Ninja'] : []),
+    '-DCMAKE_BUILD_TYPE=Release',
+    '-DGECKO_BUILD_TESTS=OFF',
+    '-DGECKO_BUILD_BENCHMARKS=OFF',
+    '-DGECKO_BUILD_NODE_ADDON=OFF',
+  ];
+  if (process.platform === 'darwin' && osxArch) {
+    configArgs.push(`-DCMAKE_OSX_ARCHITECTURES=${osxArch}`, `-DCMAKE_SYSTEM_PROCESSOR=${osxArch}`);
+  }
+  const cfg = spawnSync('cmake', configArgs, { stdio: 'inherit' });
+  if (cfg.status !== 0) {
+    throw new Error(`CMake configure failed for gecko.cpp (${osxArch || process.arch})`);
+  }
+  const buildRes = spawnSync(
+    'cmake',
+    ['--build', buildDir, '--target', 'gecko-cli', '--config', 'Release', '--parallel'],
+    { stdio: 'inherit' }
+  );
+  if (buildRes.status !== 0) {
+    throw new Error(`CMake build failed for gecko.cpp (${osxArch || process.arch})`);
+  }
+  const built = findBuiltGeckoExe(buildDir);
+  if (!built) {
+    throw new Error(`Compiled gecko binary not found in ${buildDir}`);
+  }
+  return built;
+}
+
+function stageGeckoBinary(stageDir, stageBuild) {
+  const exeName = process.platform === 'win32' ? 'gecko.exe' : 'gecko';
+  const geckoOutDir = path.join(stageDir, 'resources', 'gecko');
+  const destBin = path.join(geckoOutDir, exeName);
+  fs.mkdirSync(geckoOutDir, { recursive: true });
+
+  const geckoRepoDir = findGeckoRepo();
+  if (geckoRepoDir && hasTool('cmake')) {
+    const tmpGeckoBuildRoot = path.join(stageDir, '.gecko-build');
+    fs.mkdirSync(tmpGeckoBuildRoot, { recursive: true });
+    try {
+      if (process.platform === 'darwin' && targetArgs.includes('--mac')) {
+        const armBin = compileGeckoBinary(geckoRepoDir, path.join(tmpGeckoBuildRoot, 'arm64'), 'arm64');
+        const x64Bin = compileGeckoBinary(geckoRepoDir, path.join(tmpGeckoBuildRoot, 'x86_64'), 'x86_64');
+        const lipo = spawnSync('lipo', ['-create', armBin, x64Bin, '-output', destBin], { stdio: 'inherit' });
+        if (lipo.status !== 0) {
+          throw new Error('Failed to create universal macOS gecko binary via lipo');
+        }
+      } else {
+        const built = compileGeckoBinary(geckoRepoDir, path.join(tmpGeckoBuildRoot, 'host'), null);
+        fs.copyFileSync(built, destBin);
+      }
+      if (process.platform !== 'win32') fs.chmodSync(destBin, 0o755);
+      console.log(`Bundled native gecko.cpp binary into ${destBin}`);
+      stageBuild.extraResources = [
+        ...(stageBuild.extraResources || []),
+        { from: 'resources/gecko', to: 'gecko' },
+      ];
+      return;
+    } finally {
+      fs.rmSync(tmpGeckoBuildRoot, { recursive: true, force: true });
+    }
+  }
+
+  // Fallback: copy prebuilt binary if present
+  const prebuilt = geckoRepoDir ? findBuiltGeckoExe(path.join(geckoRepoDir, 'build')) : null;
+  if (prebuilt) {
+    fs.copyFileSync(prebuilt, destBin);
+    if (process.platform !== 'win32') fs.chmodSync(destBin, 0o755);
+    console.log(`Bundled prebuilt gecko.cpp binary from ${prebuilt}`);
+    stageBuild.extraResources = [
+      ...(stageBuild.extraResources || []),
+      { from: 'resources/gecko', to: 'gecko' },
+    ];
+    return;
+  }
+
+  throw new Error('Could not build or locate gecko.cpp binary to bundle inside GeckoQL installer.');
+}
+
 function main() {
   const desktopPkg = JSON.parse(fs.readFileSync(path.join(desktopDir, 'package.json'), 'utf8'));
   const electronVersion = getInstalledElectronVersion();
@@ -117,6 +226,8 @@ function main() {
   };
   stageBuild.electronVersion = electronVersion;
   stageBuild.npmRebuild = false;
+
+  stageGeckoBinary(stageDir, stageBuild);
 
   const stagePkg = {
     name: desktopPkg.name,
