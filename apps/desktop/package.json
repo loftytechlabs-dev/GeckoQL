@@ -1,0 +1,156 @@
+{
+  "name": "@geckoql/desktop",
+  "version": "1.0.0",
+  "description": "GeckoQL — AI-Native Database Intelligence Platform powered by Gecko",
+  "author": "LoftyTech Labs <contact@loftytechlabs.com>",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "main": "dist-electron/main/index.js",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "typecheck": "tsc --noEmit",
+    "dist": "node ../../scripts/package-desktop.mjs",
+    "dist:mac": "node ../../scripts/package-desktop.mjs --mac",
+    "dist:win": "node ../../scripts/package-desktop.mjs --win",
+    "dist:linux": "node ../../scripts/package-desktop.mjs --linux",
+    "clean": "rm -rf dist dist-electron release"
+  },
+  "build": {
+    "appId": "com.loftytechlabs.geckoql",
+    "productName": "GeckoQL",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "dist-electron/**/*"
+    ],
+    "asarUnpack": [
+      "**/*.node",
+      "**/*.wasm"
+    ],
+    "mac": {
+      "icon": "build/icon.icns",
+      "artifactName": "GeckoQL-${version}-mac-${arch}.${ext}",
+      "category": "public.app-category.developer-tools",
+      "entitlements": "build/entitlements.mac.plist",
+      "entitlementsInherit": "build/entitlements.mac.plist",
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
+      ]
+    },
+    "win": {
+      "icon": "build/icon.ico",
+      "artifactName": "GeckoQL-${version}-win-${arch}.${ext}",
+      "executableName": "geckoql",
+      "requestedExecutionLevel": "asInvoker",
+      "legalTrademarks": "LoftyTech Labs",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "linux": {
+      "icon": "build/icon.png",
+      "executableName": "geckoql",
+      "artifactName": "GeckoQL-${version}-linux-${arch}.${ext}",
+      "maintainer": "LoftyTech Labs <contact@loftytechlabs.com>",
+      "synopsis": "GeckoQL — AI-Native Database Intelligence Platform",
+      "category": "Development",
+      "target": [
+        {
+          "target": "AppImage",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "deb",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    }
+  },
+  "dependencies": {
+    "@geckoql/analytics-studio": "workspace:*",
+    "@geckoql/compiler": "workspace:*",
+    "@geckoql/db-adapters": "workspace:*",
+    "@geckoql/hardware": "workspace:*",
+    "@geckoql/inference": "workspace:*",
+    "@geckoql/models": "workspace:*",
+    "@geckoql/monitoring": "workspace:*",
+    "@geckoql/persistence": "workspace:*",
+    "@geckoql/pipelines": "workspace:*",
+    "@geckoql/protocol": "workspace:*",
+    "@geckoql/runtime-engines": "workspace:*",
+    "@geckoql/schema-engine": "workspace:*",
+    "@geckoql/security": "workspace:*",
+    "@geckoql/shared": "workspace:*",
+    "@monaco-editor/react": "^4.7.0",
+    "@radix-ui/react-dialog": "^1.1.6",
+    "@radix-ui/react-dropdown-menu": "^2.1.6",
+    "@radix-ui/react-select": "^2.1.6",
+    "@radix-ui/react-switch": "^1.1.3",
+    "@radix-ui/react-tabs": "^1.1.3",
+    "@radix-ui/react-tooltip": "^1.1.8",
+    "@tanstack/react-virtual": "^3.13.0",
+    "@types/d3": "^7.4.3",
+    "@xyflow/react": "^12.4.4",
+    "clsx": "^2.1.1",
+    "d3": "^7.9.2",
+    "echarts": "^5.6.0",
+    "lucide-react": "^0.477.0",
+    "monaco-editor": "^0.52.2",
+    "mysql2": "^3.14.0",
+    "papaparse": "^5.5.2",
+    "pg": "^8.14.1",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "sql.js": "^1.13.0",
+    "tailwind-merge": "^3.0.2",
+    "xlsx": "^0.18.5",
+    "zustand": "^5.0.3"
+  },
+  "devDependencies": {
+    "@types/papaparse": "^5.3.15",
+    "@types/react": "^19.0.10",
+    "@types/react-dom": "^19.0.4",
+    "@vitejs/plugin-react": "^4.3.4",
+    "autoprefixer": "^10.4.20",
+    "electron": "^34.2.0",
+    "electron-builder": "^25.1.8",
+    "postcss": "^8.5.3",
+    "tailwindcss": "^3.4.17",
+    "typescript": "^5.8.2",
+    "vite": "^6.2.0",
+    "vite-plugin-electron": "^0.29.0",
+    "vite-plugin-electron-renderer": "^0.14.6"
+  }
+}

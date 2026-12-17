@@ -1,0 +1,27 @@
+{
+  "name": "@geckoql/compiler",
+  "version": "1.0.0",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": "./dist/index.js",
+      "types": "./dist/index.d.ts"
+    }
+  },
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "clean": "rm -rf dist"
+  },
+  "dependencies": {
+    "@geckoql/shared": "workspace:*",
+    "@geckoql/security": "workspace:*",
+    "@geckoql/schema-engine": "workspace:*",
+    "@geckoql/db-adapters": "workspace:*"
+  },
+  "devDependencies": {
+    "typescript": "^5.8.2"
+  }
+}

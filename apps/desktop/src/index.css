@@ -1,0 +1,68 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --geckoql-bg: #F7F6F3;
+  --geckoql-surface: #FFFFFF;
+  --geckoql-subtle: #F1F0EC;
+  --geckoql-border: #E5E4DF;
+  --geckoql-ink: #141413;
+  --geckoql-muted: #6E6D68;
+  --geckoql-emerald: #107E57;
+}
+
+.dark {
+  --geckoql-bg: #0C0C0B;
+  --geckoql-surface: #141413;
+  --geckoql-subtle: #1C1C1A;
+  --geckoql-border: #272724;
+  --geckoql-ink: #F4F4F2;
+  --geckoql-muted: #9A9891;
+  --geckoql-emerald: #10B981;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  font-family: Inter, -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', sans-serif;
+}
+
+.drag-region {
+  -webkit-app-region: drag;
+}
+
+.no-drag {
+  -webkit-app-region: no-drag;
+}
+
+/* Precision thin scrollbars */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(120, 118, 110, 0.28);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(120, 118, 110, 0.45);
+}
+
+.react-flow__attribution {
+  display: none !important;
+}

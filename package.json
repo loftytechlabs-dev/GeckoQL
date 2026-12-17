@@ -1,0 +1,33 @@
+{
+  "name": "geckoql-desktop",
+  "version": "1.0.0",
+  "description": "GeckoQL — AI-Native Database Intelligence Platform powered by Gecko",
+  "author": "LoftyTech Labs <contact@loftytechlabs.com>",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "turbo run build",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "lint": "eslint packages apps/desktop/src apps/desktop/electron tests",
+    "typecheck": "turbo run typecheck",
+    "dev": "pnpm --filter @geckoql/desktop dev",
+    "dist": "turbo run build && pnpm --filter @geckoql/desktop dist",
+    "dist:mac": "turbo run build && pnpm --filter @geckoql/desktop dist:mac",
+    "dist:win": "turbo run build && pnpm --filter @geckoql/desktop dist:win",
+    "dist:linux": "turbo run build && pnpm --filter @geckoql/desktop dist:linux",
+    "clean": "turbo run clean && rm -rf node_modules"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.22.0",
+    "@types/node": "^22.13.10",
+    "eslint": "^9.22.0",
+    "eslint-plugin-react-hooks": "^5.2.0",
+    "turbo": "^2.4.4",
+    "typescript": "^5.8.2",
+    "typescript-eslint": "^8.26.1",
+    "vitest": "^3.0.7"
+  },
+  "packageManager": "pnpm@11.24.0"
+}
