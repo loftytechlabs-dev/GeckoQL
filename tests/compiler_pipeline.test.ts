@@ -9,6 +9,7 @@ import {
   analyzeIntent,
   analyzeQueryOptimization,
   cleanSqlFromModelOutput,
+  parseSqlStructure,
   optimizeSqlForDialect,
   summarizeQueryResult,
   validateSqlAgainstSchema,
@@ -189,6 +190,32 @@ describe('AI SQL Compiler 12-stage pipeline', () => {
     expect(prompts[1]).toContain('auxiliary_7');
     expect(result.validationIssues).toEqual([]);
     expect(result.sql).toContain('GROUP BY email');
+  });
+
+  it('rejects truncated model SQL before database execution', async () => {
+    expect(parseSqlStructure('SELECT email, COUNT(*) FROM employees GROUP BY email HAVING COUNT(*) >').syntaxIssues)
+      .toContain('SQL statement ends with an incomplete expression or clause.');
+    const fixtureConfig: SqlConnectionConfig = { engine: 'sqlite', filePath: path.join(tmpDir, 'truncated-model.sqlite') };
+    await dbManager.execute(fixtureConfig, 'CREATE TABLE employees (id INTEGER PRIMARY KEY, email TEXT);');
+    let calls = 0;
+    const compiler = new SqlCompilerPipeline(dbManager, schemaEngine, {
+      generateSql: async () => ({
+        text: ++calls === 1
+          ? 'SELECT email, COUNT(*) AS duplicate_count FROM employees GROUP BY email HAVING duplicate_count >'
+          : 'SELECT email, COUNT(*) AS duplicate_count FROM employees GROUP BY email HAVING COUNT(*) > 1;',
+        modelUsed: 'mock-gecko',
+        providerId: 'local_gecko',
+      }),
+    });
+    const result = await compiler.compile({
+      naturalLanguage: 'Find duplicate emails in employees using a subquery',
+      config: fixtureConfig,
+      providerId: 'local_gecko',
+    });
+    expect(calls).toBe(2);
+    expect(result.validationIssues).toEqual([]);
+    expect(result.result?.success).toBe(true);
+    expect(result.sql).toContain('HAVING COUNT(*) > 1');
   });
 
   it('rejects a model projection that uses a column absent from its source table', () => {
