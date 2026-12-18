@@ -85,6 +85,12 @@ export function parseSqlStructure(sql: string): ParsedSqlStructure {
   if (inBacktick) syntaxIssues.push('Unclosed backtick identifier.');
   if (parenDepth > 0) syntaxIssues.push('Unclosed opening parenthesis "(".');
 
+  const statementEnd = trimmed.replace(/;\s*$/, '').trim();
+  if (/[<>=!+*/%|&^~-]\s*$/.test(statementEnd) ||
+      /\b(?:AND|OR|IS|LIKE|BETWEEN|IN|NOT|WHEN|THEN|AS|FROM|JOIN|WHERE|HAVING|ON|LIMIT|OFFSET|GROUP\s+BY|ORDER\s+BY)\s*$/i.test(statementEnd)) {
+    syntaxIssues.push('SQL statement ends with an incomplete expression or clause.');
+  }
+
   const isMultipleStatements = detectMultipleStatements(trimmed);
   if (isMultipleStatements) {
     syntaxIssues.push('Multiple SQL statements detected; only single statements are permitted.');
