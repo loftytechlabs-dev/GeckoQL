@@ -8,7 +8,7 @@
 
 Think in language. Execute in SQL. Combine a 12-stage natural-language-to-SQL compiler, native `gecko.cpp` local C++20 inference, a Monaco SQL Studio, visual ER schema exploration, 120-chart visual analytics, and DAG data pipelines across macOS, Windows, and Linux with zero mandatory cloud dependency.
 
-[![Release](https://img.shields.io/badge/Release-v1.0.0-111827.svg?style=flat-square)](https://github.com/loftytechlabs-dev/GeckoQL/releases)
+[![Installers](https://img.shields.io/badge/Installers-Coming%20soon-111827.svg?style=flat-square)](#installers)
 [![Inference Engine](https://img.shields.io/badge/Inference-gecko.cpp%20C%2B%2B20-107E57.svg?style=flat-square)](#geckocpp-inference-benchmarks)
 [![Platform](https://img.shields.io/badge/Platform-macOS%20%7C%20Windows%20%7C%20Linux-18181b.svg?style=flat-square)](#installers)
 [![License: MIT](https://img.shields.io/badge/License-MIT-374151.svg?style=flat-square)](LICENSE)
@@ -42,14 +42,14 @@ Think in language. Execute in SQL. Combine a 12-stage natural-language-to-SQL co
 
 ## Installers
 
-Cross-platform desktop bundles are built via [`.github/workflows/ci-release.yml`](.github/workflows/ci-release.yml) and [`scripts/package-desktop.mjs`](scripts/package-desktop.mjs) for macOS, Windows, and Linux:
+Installer build scripts are available for macOS, Windows, and Linux via [`.github/workflows/ci-release.yml`](.github/workflows/ci-release.yml) and [`scripts/package-desktop.mjs`](scripts/package-desktop.mjs). **No public installer release has been published yet.** The table shows planned package formats; use the [build instructions](#cross-platform-build-and-packaging) until release assets are available.
 
-| Operating System | Architecture | Package Format | Release Artifact |
+| Operating System | Architecture | Planned package format | Availability |
 | :--- | :--- | :---: | :--- |
-| **macOS** | Apple Silicon (`arm64`) | `.dmg` / `.zip` | [`GeckoQL-1.0.0-mac-arm64.dmg`](https://github.com/loftytechlabs-dev/GeckoQL/releases/latest) |
-| **macOS** | Intel (`x64`) | `.dmg` / `.zip` | [`GeckoQL-1.0.0-mac-x64.dmg`](https://github.com/loftytechlabs-dev/GeckoQL/releases/latest) |
-| **Windows** | Windows 10 / 11 (`x64`) | `.exe` (NSIS & Portable) | [Releases — Windows x64](https://github.com/loftytechlabs-dev/GeckoQL/releases/latest) |
-| **Linux** | Universal / Debian (`x64`) | `.AppImage` / `.deb` | [Releases — Linux x64](https://github.com/loftytechlabs-dev/GeckoQL/releases/latest) |
+| **macOS** | Apple Silicon (`arm64`) | `.dmg` / `.zip` | Coming soon |
+| **macOS** | Intel (`x64`) | `.dmg` / `.zip` | Coming soon |
+| **Windows** | Windows 10 / 11 (`x64`) | `.exe` (NSIS & Portable) | Coming soon |
+| **Linux** | Universal / Debian (`x64`) | `.AppImage` / `.deb` | Coming soon |
 
 ---
 
