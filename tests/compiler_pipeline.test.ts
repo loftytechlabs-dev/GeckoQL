@@ -584,4 +584,28 @@ describe('AI SQL Compiler 12-stage pipeline', () => {
     );
     expect(updateIssues).toContain('Column "bogus_col" does not exist on table "customers".');
   });
+
+  it('maps "highest paid" ranking queries to the salary column instead of id', async () => {
+    const empDbPath = path.join(tmpDir, 'employees-rank.sqlite');
+    const empCfg: SqlConnectionConfig = { engine: 'sqlite', filePath: empDbPath };
+    await dbManager.execute(
+      empCfg,
+      'CREATE TABLE employees (id INTEGER PRIMARY KEY, name TEXT, salary INTEGER);'
+    );
+    await dbManager.execute(
+      empCfg,
+      "INSERT INTO employees VALUES (1, 'Asha', 90000), (2, 'Dev', 150000), (3, 'Meera', 120000), (4, 'Ravi', 80000);"
+    );
+
+    const compiler = new SqlCompilerPipeline(dbManager, schemaEngine);
+    const res = await compiler.compile({
+      naturalLanguage: 'Show the top 3 highest paid employees',
+      config: empCfg,
+      readOnly: true,
+    });
+    expect(res.intent.metric).toBe('salary');
+    expect(res.sql).toContain('ORDER BY "salary" DESC');
+    expect(res.sql).toContain('LIMIT 3');
+    expect(res.result?.rows.map((r) => r.name)).toEqual(['Dev', 'Meera', 'Asha']);
+  });
 });

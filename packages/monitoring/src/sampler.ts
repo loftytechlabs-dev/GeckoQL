@@ -12,6 +12,7 @@ export class SystemMonitor extends EventEmitter {
   private prevCpuTimes: Array<{ idle: number; total: number }> = [];
   private lastSample?: SystemMetricSample;
   private isSampling = false;
+  private nvidiaSmiAvailable: boolean | null = null;
   private logs: StructuredLog[] = [];
   private activeConnectionCountProvider?: () => number;
   private runningQueryCountProvider?: () => number;
@@ -115,12 +116,13 @@ export class SystemMonitor extends EventEmitter {
     utilizationPercent: number | null;
     memoryUsedBytes: number | null;
   } {
-    if (platform === 'linux' || platform === 'win32') {
+    if ((platform === 'linux' || platform === 'win32') && this.nvidiaSmiAvailable !== false) {
       try {
         const out = execSync(
           'nvidia-smi --query-gpu=utilization.gpu,memory.used --format=csv,noheader,nounits',
-          { encoding: 'utf-8', timeout: 800 }
+          { encoding: 'utf-8', timeout: 800, stdio: ['ignore', 'pipe', 'ignore'] }
         ).trim();
+        this.nvidiaSmiAvailable = true;
         const firstLine = out.split('\n')[0];
         if (firstLine) {
           const [utilStr, memMbStr] = firstLine.split(',').map((s) => s.trim());
@@ -131,7 +133,9 @@ export class SystemMonitor extends EventEmitter {
             memoryUsedBytes: Number.isFinite(memMb) ? memMb * 1024 * 1024 : null,
           };
         }
-      } catch {}
+      } catch {
+        this.nvidiaSmiAvailable = false;
+      }
     }
     // Honest null when GPU utilization telemetry is unavailable (e.g. macOS user-space without sudo powermetrics)
     return { utilizationPercent: null, memoryUsedBytes: null };

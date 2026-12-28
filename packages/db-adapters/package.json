@@ -19,10 +19,12 @@
     "@geckoql/shared": "workspace:*",
     "@geckoql/security": "workspace:*",
     "mysql2": "^3.14.0",
-    "pg": "^8.14.1"
+    "pg": "^8.14.1",
+    "sql.js": "^1.13.0"
   },
   "devDependencies": {
     "@types/pg": "^8.11.11",
+    "@types/sql.js": "^1.4.9",
     "typescript": "^5.8.2"
   }
 }

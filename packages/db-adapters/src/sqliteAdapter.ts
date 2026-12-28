@@ -1,7 +1,10 @@
 import * as crypto from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
 import * as fs from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import * as path from 'node:path';
 import * as os from 'node:os';
+import initSqlJs, { type Database as SqlJsDatabase, type SqlValue } from 'sql.js';
 import {
   getDefaultPlaygroundDbPath,
   type DatabaseCapabilities,
@@ -16,6 +19,8 @@ import {
 import { classifySqlStatement } from '@geckoql/security';
 import { classifyConnectError, classifyDbError, type DatabaseAdapter, type ExecuteQueryOptions } from './adapter.js';
 import { execFilePromise } from './processExec.js';
+
+const require = createRequire(import.meta.url);
 
 function expandHome(p: string): string {
   if (!p) return p;
@@ -34,16 +39,73 @@ function getNodeSqlite(): any | null {
   }
 }
 
+let sqlJsModulePromise: Promise<any> | null = null;
+async function getSqlJs(): Promise<any | null> {
+  if (!sqlJsModulePromise) {
+    sqlJsModulePromise = (async () => {
+      const initFn = typeof initSqlJs === 'function' ? initSqlJs : (initSqlJs as any).default;
+      if (typeof initFn !== 'function') return null;
+      try {
+        const wasmPath = require.resolve('sql.js/dist/sql-wasm.wasm');
+        return await initFn({ wasmBinary: readFileSync(wasmPath) });
+      } catch {
+        return await initFn();
+      }
+    })().catch(() => null);
+  }
+  return sqlJsModulePromise;
+}
+
+function sqlJsQueryAll(db: SqlJsDatabase, sql: string, params?: unknown[]): Array<Record<string, unknown>> {
+  const stmt = db.prepare(sql);
+  try {
+    if (params?.length) {
+      stmt.bind(params as SqlValue[]);
+    }
+    const rows: Array<Record<string, unknown>> = [];
+    while (stmt.step()) {
+      rows.push(stmt.getAsObject() as Record<string, unknown>);
+    }
+    return rows;
+  } finally {
+    stmt.free();
+  }
+}
+
+function sqlJsQueryOne(db: SqlJsDatabase, sql: string, params?: unknown[]): Record<string, unknown> | null {
+  const rows = sqlJsQueryAll(db, sql, params);
+  return rows[0] ?? null;
+}
+
+export interface SqliteAdapterOptions {
+  /** Force a specific backend (used primarily for testing the sql.js fallback on Node 22+). */
+  preferBackend?: 'auto' | 'sqljs';
+}
+
+type SqliteTransaction =
+  | { kind: 'node'; db: any; filePath: string }
+  | { kind: 'sqljs'; db: SqlJsDatabase; filePath: string };
+
 export class SqliteAdapter implements DatabaseAdapter {
   public readonly engine = 'sqlite' as const;
-  private transactions = new Map<string, { db: any; filePath: string }>();
+  private transactions = new Map<string, SqliteTransaction>();
+  private readonly preferBackend: 'auto' | 'sqljs';
+
+  constructor(options?: SqliteAdapterOptions) {
+    this.preferBackend = options?.preferBackend ?? 'auto';
+  }
+
+  private resolveNodeSqlite(): any | null {
+    if (this.preferBackend === 'sqljs') return null;
+    return getNodeSqlite();
+  }
 
   public getCapabilities(): DatabaseCapabilities {
     return {
       transactions: true,
       explain: true,
       cancellation: true,
-      parameterized: Boolean(getNodeSqlite()),
+      parameterized: true,
       ssl: false,
       ddl: true,
       storedProcedures: false,
@@ -73,7 +135,7 @@ export class SqliteAdapter implements DatabaseAdapter {
         await fs.access(filePath);
       }
 
-      const nodeSqlite = getNodeSqlite();
+      const nodeSqlite = this.resolveNodeSqlite();
       if (nodeSqlite?.DatabaseSync) {
         const db = new nodeSqlite.DatabaseSync(filePath);
         try {
@@ -135,7 +197,7 @@ export class SqliteAdapter implements DatabaseAdapter {
                 type: String(c.type || 'TEXT'),
                 nullable: c.notnull === 0,
                 primaryKey: c.pk > 0,
-                defaultValue: c.dflt_value ?? null,
+                defaultValue: c.dflt_value === null || c.dflt_value === undefined ? null : String(c.dflt_value),
               })),
               foreignKeys: fkRaw.map((fk) => ({
                 column: String(fk.from),
@@ -159,6 +221,103 @@ export class SqliteAdapter implements DatabaseAdapter {
             procedures: [],
             capabilities: this.getCapabilities(),
             version: `SQLite ${verRow.ver}`,
+          };
+        } finally {
+          db.close();
+        }
+      }
+
+      // Fallback via sql.js WASM (works in Electron 34 / Node 20 without sqlite3 CLI)
+      const sqlJs = await getSqlJs();
+      if (sqlJs) {
+        const db: SqlJsDatabase = existsSync(filePath)
+          ? new sqlJs.Database(readFileSync(filePath))
+          : new sqlJs.Database();
+        try {
+          const verRow = sqlJsQueryOne(db, 'SELECT sqlite_version() AS ver') as { ver: string } | null;
+          const items = sqlJsQueryAll(
+            db,
+            "SELECT name, type FROM sqlite_master WHERE type IN ('table','view') AND name NOT LIKE 'sqlite_%' ORDER BY name"
+          ) as Array<{ name: string; type: 'table' | 'view' }>;
+
+          const triggersRaw = sqlJsQueryAll(
+            db,
+            "SELECT name, tbl_name, sql FROM sqlite_master WHERE type = 'trigger' ORDER BY name"
+          ) as Array<{ name: string; tbl_name: string; sql: string }>;
+
+          const tables: SqlTableSchema[] = [];
+          for (const item of items) {
+            const safeName = item.name.replace(/"/g, '""');
+            const colsRaw = sqlJsQueryAll(db, `PRAGMA table_info("${safeName}")`);
+            const fkRaw = sqlJsQueryAll(db, `PRAGMA foreign_key_list("${safeName}")`);
+            const idxRaw = sqlJsQueryAll(db, `PRAGMA index_list("${safeName}")`);
+            const countRow = sqlJsQueryOne(db, `SELECT COUNT(*) AS cnt FROM "${safeName}"`) as { cnt: number } | null;
+
+            const indexes = idxRaw.map((index) => {
+              const safeIdx = String(index.name).replace(/"/g, '""');
+              const idxCols = sqlJsQueryAll(db, `PRAGMA index_info("${safeIdx}")`).map((c) => String(c.name));
+              return {
+                name: String(index.name),
+                unique: Boolean(index.unique),
+                columns: idxCols,
+              };
+            });
+
+            const constraints: SqlConstraintInfo[] = [];
+            const pkCols = colsRaw.filter((c) => Number(c.pk) > 0).map((c) => String(c.name));
+            if (pkCols.length > 0) {
+              constraints.push({ name: `pk_${item.name}`, type: 'PRIMARY KEY', columns: pkCols });
+            }
+            for (const fk of fkRaw) {
+              constraints.push({
+                name: `fk_${item.name}_${String(fk.from)}`,
+                type: 'FOREIGN KEY',
+                columns: [String(fk.from)],
+                definition: `REFERENCES ${String(fk.table)}(${String(fk.to)})`,
+              });
+            }
+
+            const triggers: SqlTriggerInfo[] = triggersRaw
+              .filter((t) => t.tbl_name === item.name)
+              .map((t) => ({ name: t.name, tableName: t.tbl_name, statement: t.sql }));
+
+            tables.push({
+              name: item.name,
+              type: item.type,
+              rowCount: Number(countRow?.cnt) || 0,
+              columns: colsRaw.map((c) => ({
+                name: String(c.name),
+                type: String(c.type || 'TEXT'),
+                nullable: Number(c.notnull) === 0,
+                primaryKey: Number(c.pk) > 0,
+                defaultValue: c.dflt_value === null || c.dflt_value === undefined ? null : String(c.dflt_value),
+              })),
+              foreignKeys: fkRaw.map((fk) => ({
+                column: String(fk.from),
+                referencesTable: String(fk.table),
+                referencesColumn: String(fk.to),
+                onUpdate: fk.on_update ? String(fk.on_update) : undefined,
+                onDelete: fk.on_delete ? String(fk.on_delete) : undefined,
+              })),
+              indexes,
+              constraints,
+              triggers,
+            });
+          }
+
+          if (isDefaultLocal && !existsSync(filePath)) {
+            await fs.writeFile(filePath, Buffer.from(db.export()));
+          }
+
+          return {
+            connected: true,
+            connectionId: config.id || `sqlite:${filePath}`,
+            engine: 'sqlite',
+            targetLabel: path.basename(filePath),
+            tables,
+            procedures: [],
+            capabilities: this.getCapabilities(),
+            version: `SQLite ${verRow?.ver || 'wasm'}`,
           };
         } finally {
           db.close();
@@ -251,11 +410,41 @@ export class SqliteAdapter implements DatabaseAdapter {
     const category = classifySqlStatement(query);
     const maxRows = options?.maxRows ?? config.maxRows ?? 5000;
 
-    const nodeSqlite = getNodeSqlite();
+    const nodeSqlite = this.resolveNodeSqlite();
     if (nodeSqlite?.DatabaseSync) {
       const db = new nodeSqlite.DatabaseSync(filePath);
       try {
         return this.executeOnDatabaseSync(db, query, options?.params, maxRows, start, category);
+      } catch (err: any) {
+        const msg = err?.message || String(err);
+        return {
+          success: false,
+          columns: [],
+          rows: [],
+          rowCount: 0,
+          durationMs: Date.now() - start,
+          statementCategory: category,
+          error: msg,
+          errorClassification: classifyDbError(msg),
+        };
+      } finally {
+        db.close();
+      }
+    }
+
+    // Fallback via sql.js WASM
+    const sqlJs = await getSqlJs();
+    if (sqlJs) {
+      await fs.mkdir(path.dirname(filePath), { recursive: true });
+      const db: SqlJsDatabase = existsSync(filePath)
+        ? new sqlJs.Database(readFileSync(filePath))
+        : new sqlJs.Database();
+      try {
+        const result = this.executeOnSqlJs(db, query, options?.params, maxRows, start, category);
+        if (result.success && !['SELECT', 'CTE', 'EXPLAIN', 'SHOW'].includes(category)) {
+          await fs.writeFile(filePath, Buffer.from(db.export()));
+        }
+        return result;
       } catch (err: any) {
         const msg = err?.message || String(err);
         return {
@@ -419,6 +608,90 @@ export class SqliteAdapter implements DatabaseAdapter {
     };
   }
 
+  private executeOnSqlJs(
+    db: SqlJsDatabase,
+    query: string,
+    params: unknown[] | undefined,
+    maxRows: number,
+    start: number,
+    category: SqlQueryResult['statementCategory']
+  ): SqlQueryResult {
+    const clean = query.trim();
+    const isSelectLike =
+      category === 'SELECT' ||
+      category === 'CTE' ||
+      category === 'EXPLAIN' ||
+      category === 'SHOW' ||
+      /\bRETURNING\b/i.test(clean);
+
+    if (isSelectLike) {
+      const stmt = db.prepare(clean);
+      try {
+        if (params?.length) {
+          stmt.bind(params as SqlValue[]);
+        }
+        const rawRows: Array<Record<string, unknown>> = [];
+        while (stmt.step()) {
+          rawRows.push(stmt.getAsObject() as Record<string, unknown>);
+        }
+        const truncated = rawRows.length > maxRows;
+        const rows = truncated ? rawRows.slice(0, maxRows) : rawRows;
+        const columns = rows.length > 0 ? Object.keys(rows[0]) : stmt.getColumnNames();
+        return {
+          success: true,
+          columns,
+          rows,
+          rowCount: rows.length,
+          truncated,
+          durationMs: Date.now() - start,
+          statementCategory: category,
+        };
+      } finally {
+        stmt.free();
+      }
+    }
+
+    if (params?.length) {
+      const stmt = db.prepare(clean);
+      try {
+        stmt.bind(params as SqlValue[]);
+        stmt.step();
+        const affected = db.getRowsModified();
+        return {
+          success: true,
+          columns: [],
+          rows: [],
+          rowCount: affected,
+          durationMs: Date.now() - start,
+          statementCategory: category,
+          message: `${category} executed successfully (${affected} row${affected === 1 ? '' : 's'} affected).`,
+        };
+      } finally {
+        stmt.free();
+      }
+    }
+
+    const beforeRow = sqlJsQueryOne(db, 'SELECT total_changes() AS c');
+    const beforeChanges = Number(beforeRow?.c ?? 0);
+    db.exec(clean);
+    const afterRow = sqlJsQueryOne(db, 'SELECT total_changes() AS c');
+    const afterChanges = Number(afterRow?.c ?? 0);
+    const affected = Math.max(0, afterChanges - beforeChanges);
+
+    return {
+      success: true,
+      columns: [],
+      rows: [],
+      rowCount: affected,
+      durationMs: Date.now() - start,
+      statementCategory: category,
+      message:
+        category === 'DDL' || category === 'TRANSACTION'
+          ? `${category} executed successfully.`
+          : `${category} executed successfully (${affected} row${affected === 1 ? '' : 's'} affected).`,
+    };
+  }
+
   public async explain(config: SqlConnectionConfig, query: string): Promise<ExplainPlanResult> {
     const start = Date.now();
     const clean = query.trim().replace(/^EXPLAIN\s+(?:QUERY\s+PLAN\s+)?/i, '');
@@ -468,16 +741,29 @@ export class SqliteAdapter implements DatabaseAdapter {
   }
 
   public async beginTransaction(config: SqlConnectionConfig): Promise<string> {
-    const nodeSqlite = getNodeSqlite();
-    if (!nodeSqlite?.DatabaseSync) {
-      throw new Error('Persistent SQLite transactions require node:sqlite support.');
-    }
     const filePath = this.resolvePath(config.filePath);
-    const db = new nodeSqlite.DatabaseSync(filePath);
-    db.exec('BEGIN TRANSACTION;');
-    const txId = `tx_sqlite_${crypto.randomUUID()}`;
-    this.transactions.set(txId, { db, filePath });
-    return txId;
+    const nodeSqlite = this.resolveNodeSqlite();
+    if (nodeSqlite?.DatabaseSync) {
+      const db = new nodeSqlite.DatabaseSync(filePath);
+      db.exec('BEGIN TRANSACTION;');
+      const txId = `tx_sqlite_${crypto.randomUUID()}`;
+      this.transactions.set(txId, { kind: 'node', db, filePath });
+      return txId;
+    }
+
+    const sqlJs = await getSqlJs();
+    if (sqlJs) {
+      await fs.mkdir(path.dirname(filePath), { recursive: true });
+      const db: SqlJsDatabase = existsSync(filePath)
+        ? new sqlJs.Database(readFileSync(filePath))
+        : new sqlJs.Database();
+      db.exec('BEGIN TRANSACTION;');
+      const txId = `tx_sqlite_${crypto.randomUUID()}`;
+      this.transactions.set(txId, { kind: 'sqljs', db, filePath });
+      return txId;
+    }
+
+    throw new Error('Persistent SQLite transactions require node:sqlite or sql.js support.');
   }
 
   public async commitTransaction(txId: string): Promise<boolean> {
@@ -485,6 +771,9 @@ export class SqliteAdapter implements DatabaseAdapter {
     if (!tx) return false;
     try {
       tx.db.exec('COMMIT;');
+      if (tx.kind === 'sqljs') {
+        await fs.writeFile(tx.filePath, Buffer.from(tx.db.export()));
+      }
       return true;
     } finally {
       tx.db.close();
@@ -519,6 +808,9 @@ export class SqliteAdapter implements DatabaseAdapter {
     const start = Date.now();
     const category = classifySqlStatement(query);
     try {
+      if (tx.kind === 'sqljs') {
+        return this.executeOnSqlJs(tx.db, query, params, 5000, start, category);
+      }
       return this.executeOnDatabaseSync(tx.db, query, params, 5000, start, category);
     } catch (err: any) {
       return {

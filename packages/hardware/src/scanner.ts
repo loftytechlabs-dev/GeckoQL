@@ -64,14 +64,15 @@ export class HardwareScanner {
       }
     } else if (platform === 'win32') {
       try {
-        const wmicOut = execSync('wmic cpu get NumberOfCores,Name /format:csv', { encoding: 'utf-8', timeout: 3000 });
-        const lines = wmicOut.trim().split('\n').filter(Boolean);
-        if (lines.length > 1) {
-          const parts = lines[1].split(',');
-          if (parts.length >= 3) {
-            model = parts[2].trim() || model;
-            const cores = parseInt(parts[1], 10);
-            if (!Number.isNaN(cores)) physicalCores = cores;
+        const psOut = execSync(
+          'powershell.exe -NoProfile -NonInteractive -Command "Get-CimInstance Win32_Processor | Select-Object -First 1 NumberOfCores,Name | ConvertTo-Json -Compress"',
+          { encoding: 'utf-8', timeout: 4000, stdio: ['ignore', 'pipe', 'ignore'] }
+        ).trim();
+        if (psOut) {
+          const info = JSON.parse(psOut) as { NumberOfCores?: number; Name?: string };
+          if (info.Name) model = info.Name.trim();
+          if (typeof info.NumberOfCores === 'number' && info.NumberOfCores > 0) {
+            physicalCores = info.NumberOfCores;
           }
         }
       } catch {
@@ -161,6 +162,7 @@ export class HardwareScanner {
         const smi = execSync('nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv,noheader,nounits', {
           encoding: 'utf-8',
           timeout: 3000,
+          stdio: ['ignore', 'pipe', 'ignore'],
         });
         for (const line of smi.trim().split('\n').filter(Boolean)) {
           const [name, memMb, driver] = line.split(',').map((s) => s.trim());
@@ -175,6 +177,44 @@ export class HardwareScanner {
           });
         }
       } catch {}
+
+      if (gpus.length === 0 && platform === 'win32') {
+        try {
+          const psGpu = execSync(
+            'powershell.exe -NoProfile -NonInteractive -Command "Get-CimInstance Win32_VideoController | Select-Object Name,AdapterRAM,DriverVersion | ConvertTo-Json -Compress"',
+            { encoding: 'utf-8', timeout: 4000, stdio: ['ignore', 'pipe', 'ignore'] }
+          ).trim();
+          if (psGpu) {
+            const parsed = JSON.parse(psGpu);
+            const list: Array<{ Name?: string; AdapterRAM?: number; DriverVersion?: string }> = Array.isArray(parsed)
+              ? parsed
+              : [parsed];
+            for (const item of list) {
+              const name = (item.Name || '').trim();
+              if (!name) continue;
+              const vendor = /NVIDIA/i.test(name)
+                ? 'NVIDIA'
+                : /AMD|Radeon|ATI/i.test(name)
+                ? 'AMD'
+                : /Intel/i.test(name)
+                ? 'Intel'
+                : 'Unknown';
+              const isIntegrated =
+                vendor === 'Intel' || /\b(UHD|Iris|HD Graphics|Vega \d+|Integrated|Radeon\(TM\) Graphics)\b/i.test(name);
+              const backend: GPUBackend = vendor === 'NVIDIA' ? 'cuda' : vendor === 'AMD' ? 'vulkan' : 'cpu';
+              const vramBytes = typeof item.AdapterRAM === 'number' && item.AdapterRAM > 0 ? item.AdapterRAM : undefined;
+              gpus.push({
+                vendor,
+                model: name,
+                vramBytes,
+                driverVersion: item.DriverVersion?.trim() || undefined,
+                backend,
+                isIntegrated,
+              });
+            }
+          }
+        } catch {}
+      }
 
       if (gpus.length === 0 && platform === 'linux') {
         try {
@@ -230,17 +270,20 @@ export class HardwareScanner {
           });
         }
       } else if (platform === 'win32') {
-        const wmic = execSync('wmic logicaldisk get Caption,FreeSpace,Size /format:csv', {
-          encoding: 'utf-8',
-          timeout: 3000,
-        });
-        for (const line of wmic.trim().split('\n').slice(1)) {
-          const parts = line.split(',');
-          if (parts.length >= 4) {
-            const mount = parts[1].trim();
-            const free = parseInt(parts[2], 10);
-            const total = parseInt(parts[3], 10);
-            if (!Number.isNaN(total) && total > 0) {
+        const psDisk = execSync(
+          'powershell.exe -NoProfile -NonInteractive -Command "Get-CimInstance Win32_LogicalDisk -Filter \'DriveType=3\' | Select-Object DeviceID,FreeSpace,Size | ConvertTo-Json -Compress"',
+          { encoding: 'utf-8', timeout: 4000, stdio: ['ignore', 'pipe', 'ignore'] }
+        ).trim();
+        if (psDisk) {
+          const parsed = JSON.parse(psDisk);
+          const list: Array<{ DeviceID?: string; FreeSpace?: number; Size?: number }> = Array.isArray(parsed)
+            ? parsed
+            : [parsed];
+          for (const d of list) {
+            const mount = (d.DeviceID || '').trim();
+            const free = Number(d.FreeSpace);
+            const total = Number(d.Size);
+            if (mount && Number.isFinite(total) && total > 0 && Number.isFinite(free)) {
               disks.push({ mount, totalBytes: total, availableBytes: free, usedBytes: total - free });
             }
           }

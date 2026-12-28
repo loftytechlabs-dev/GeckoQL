@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { DatabaseManager } from '@geckoql/db-adapters';
+import { DatabaseManager, SqliteAdapter, buildEnrichedPath } from '@geckoql/db-adapters';
 import type { SqlConnectionConfig } from '@geckoql/shared';
 
 describe('Database adapters (SQLite live integration)', () => {
@@ -74,5 +74,46 @@ describe('Database adapters (SQLite live integration)', () => {
     const bad = await manager.execute(cfg, 'SELECT * FROM nonexistent_table');
     expect(bad.success).toBe(false);
     expect(bad.errorClassification).toBe('schema');
+  });
+
+  it('does not corrupt Windows PATH entries with POSIX colon-delimited prefixes', () => {
+    const winPath = 'C:\\Tools\\sqlite;C:\\Windows\\System32';
+    expect(buildEnrichedPath(winPath, 'win32')).toBe(winPath);
+
+    const posixPath = buildEnrichedPath('/custom/bin:/usr/bin', 'linux');
+    expect(posixPath.startsWith('/usr/local/bin:')).toBe(true);
+    expect(posixPath.includes('/custom/bin')).toBe(true);
+  });
+
+  it('supports full SQLite operations via sql.js fallback when node:sqlite is unavailable', async () => {
+    const sqlJsPath = path.join(tmpDir, 'sqljs-fallback.sqlite');
+    const sqlJsCfg: SqlConnectionConfig = { engine: 'sqlite', filePath: sqlJsPath };
+    const adapter = new SqliteAdapter({ preferBackend: 'sqljs' });
+
+    expect((await adapter.execute(sqlJsCfg, 'CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT, price REAL);')).success).toBe(true);
+    expect((await adapter.execute(sqlJsCfg, 'INSERT INTO items (id, name, price) VALUES (?, ?, ?)', { params: [1, 'Widget', 42.5] })).success).toBe(true);
+
+    const conn = await adapter.connect(sqlJsCfg);
+    expect(conn.connected).toBe(true);
+    expect(conn.tables.map((t) => t.name)).toEqual(['items']);
+    expect(conn.tables[0].rowCount).toBe(1);
+
+    const rows = await adapter.execute(sqlJsCfg, 'SELECT name, price FROM items WHERE id = ?', { params: [1] });
+    expect(rows.success).toBe(true);
+    expect(rows.rows).toEqual([{ name: 'Widget', price: 42.5 }]);
+
+    const plan = await adapter.explain(sqlJsCfg, "SELECT * FROM items WHERE name = 'Widget'");
+    expect(plan.supported).toBe(true);
+    expect(plan.warnings.some((w) => w.includes('Full table scan'))).toBe(true);
+
+    const txRollback = await adapter.beginTransaction(sqlJsCfg);
+    await adapter.executeInTransaction(txRollback, "INSERT INTO items (id, name, price) VALUES (2, 'Temp', 1.0)");
+    await adapter.rollbackTransaction(txRollback);
+    expect((await adapter.execute(sqlJsCfg, 'SELECT * FROM items WHERE id = 2')).rowCount).toBe(0);
+
+    const txCommit = await adapter.beginTransaction(sqlJsCfg);
+    await adapter.executeInTransaction(txCommit, "INSERT INTO items (id, name, price) VALUES (3, 'Saved', 99.0)");
+    await adapter.commitTransaction(txCommit);
+    expect((await adapter.execute(sqlJsCfg, 'SELECT * FROM items WHERE id = 3')).rowCount).toBe(1);
   });
 });

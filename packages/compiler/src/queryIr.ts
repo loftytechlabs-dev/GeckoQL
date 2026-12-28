@@ -250,8 +250,8 @@ export function buildQueryIR(
           primary.columns.find((c) => c.name.toLowerCase().includes(intent.metric!.toLowerCase())) ||
           primary.columns.find(
             (c) =>
-              /^(revenue|spending|sales)$/.test(intent.metric!) &&
-              /^(amount|total|revenue|total_amount|salary|price|unit_price)$/i.test(c.name)
+              /^(revenue|spending|sales|salary)$/.test(intent.metric!) &&
+              /^(amount|total|revenue|total_amount|salary|compensation|wage|pay|price|unit_price)$/i.test(c.name)
           ))?.name
       : undefined;
   const unresolvedSort = Boolean(requestedSort && !sortColumn && !sortAggregate);

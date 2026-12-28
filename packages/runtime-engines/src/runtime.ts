@@ -210,13 +210,12 @@ export class LlamaRuntime extends EventEmitter {
       };
 
       const checkReadyOutput = (text: string) => {
-        if (
-          text.includes('HTTP server is listening') ||
-          text.includes('main: server is listening') ||
-          text.includes('listening on http://') ||
-          text.includes('model loaded')
-        ) {
-          markReady();
+        // Wait for /health to return 200 { status: 'ok' } before resolving start(),
+        // because llama-server logs "HTTP server is listening" before model weights finish loading.
+        if (text.includes('model loaded') && this.currentConfig) {
+          void this.pollHealthUntilReady(port, 30).then((ok) => {
+            if (ok) markReady();
+          });
         }
       };
 
@@ -262,7 +261,7 @@ export class LlamaRuntime extends EventEmitter {
         }
       });
 
-      void this.pollHealthUntilReady(port, 50).then((ok) => {
+      void this.pollHealthUntilReady(port, 150).then((ok) => {
         if (ok) markReady();
       });
     });
@@ -278,7 +277,7 @@ export class LlamaRuntime extends EventEmitter {
           if (data.status === 'ok') return true;
         }
       } catch {}
-      await new Promise((r) => setTimeout(r, 400));
+      await new Promise((r) => setTimeout(r, 250));
     }
     return false;
   }
