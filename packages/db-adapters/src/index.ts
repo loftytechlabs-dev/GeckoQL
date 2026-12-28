@@ -1,4 +1,5 @@
 export * from './adapter.js';
+export * from './processExec.js';
 export * from './sqliteAdapter.js';
 export * from './postgresAdapter.js';
 export * from './mysqlAdapter.js';

@@ -1,11 +1,42 @@
 import * as cp from 'node:child_process';
+import * as path from 'node:path';
 
-const ENRICHED_PATH = `/usr/local/bin:/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/sbin:/usr/bin:/bin:/usr/sbin:/sbin:${process.env.PATH || ''}`;
+const POSIX_EXTRA_PATHS = [
+  '/usr/local/bin',
+  '/opt/homebrew/bin',
+  '/opt/homebrew/sbin',
+  '/usr/local/sbin',
+  '/usr/bin',
+  '/bin',
+  '/usr/sbin',
+  '/sbin',
+];
+
+export function buildEnrichedPath(
+  basePath: string = process.env.PATH || process.env.Path || '',
+  platform: NodeJS.Platform = process.platform
+): string {
+  if (platform === 'win32') {
+    return basePath;
+  }
+  const existing = basePath.split(':').filter(Boolean);
+  const merged = [...POSIX_EXTRA_PATHS, ...existing];
+  return Array.from(new Set(merged)).join(path.posix.delimiter);
+}
 
 export function withEnrichedPath(env?: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const sourceEnv = env || process.env;
+  const basePath = sourceEnv.PATH ?? sourceEnv.Path ?? '';
+  const enriched = buildEnrichedPath(basePath);
+  if (process.platform === 'win32') {
+    return {
+      ...sourceEnv,
+      PATH: enriched,
+    };
+  }
   return {
-    ...(env || process.env),
-    PATH: ENRICHED_PATH,
+    ...sourceEnv,
+    PATH: enriched,
   };
 }
 

@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
 import { existsSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import type { GeckoValidationSnapshot, GeckoValidationSuiteResult } from '@geckoql/protocol';
@@ -12,14 +13,17 @@ const GECKO_REPO_CANDIDATES = [
   path.resolve(process.cwd(), 'gecko.cpp'),
   path.resolve(process.cwd(), '../gecko.cpp'),
   path.resolve(process.cwd(), '../../gecko.cpp'),
-  '/Users/akhilesh/Documents/antigravity/gecko.cpp',
 ].filter((p): p is string => Boolean(p));
 
 function resolveGeckoRepo(): string {
   for (const cand of GECKO_REPO_CANDIDATES) {
     if (existsSync(path.join(cand, 'CMakeLists.txt'))) return cand;
   }
-  return GECKO_REPO_CANDIDATES[0] || '/Users/akhilesh/Documents/antigravity/gecko.cpp';
+  return GECKO_REPO_CANDIDATES[0] || path.resolve(process.cwd(), 'gecko.cpp');
+}
+
+function getPythonBin(): string {
+  return process.platform === 'win32' ? 'python' : 'python3';
 }
 
 async function runCmd(
@@ -169,13 +173,14 @@ export class GeckoValidationService {
       }
 
       if (name === 'kernel_bench') {
+        const benchBin = process.platform === 'win32' ? 'gecko-bench.exe' : 'gecko-bench';
         res = await runCmd(
-          path.join(repo, 'build', existsSync(path.join(repo, 'build', 'gecko-bench')) ? 'gecko-bench' : 'gecko-bench'),
+          path.join(repo, 'build', benchBin),
           ['--iters', '9', '--json', path.join(resultsDir, 'kernel_bench.json'), '--csv', path.join(resultsDir, 'kernel_bench.csv')],
           repo,
           120_000
         );
-        summary = res.ok ? 'CPU & Metal kernel latency percentiles updated' : 'Kernel benchmark failed';
+        summary = res.ok ? 'CPU & GPU kernel latency percentiles updated' : 'Kernel benchmark failed';
         if (!res.ok) this.recentErrors.unshift(`[kernel_bench] ${res.stderr}`);
         return {
           suite: 'kernel_bench',
@@ -188,16 +193,14 @@ export class GeckoValidationService {
       }
 
       if (name === 'ref_compare') {
-        const home = process.env.HOME || '';
-        const smol = path.join(home, '.geckoql/models/SmolLM2-135M-Instruct-Q8_0.gguf');
-        const qwen = path.join(home, '.geckoql/models/qwen2.5-coder-1.5b-instruct-q4_k_m.gguf');
+        const home = os.homedir();
+        const smol = path.join(home, '.geckoql', 'models', 'SmolLM2-135M-Instruct-Q8_0.gguf');
+        const qwen = path.join(home, '.geckoql', 'models', 'qwen2.5-coder-1.5b-instruct-q4_k_m.gguf');
         const models = [smol, qwen].filter((m) => existsSync(m));
-        res = await runCmd(
-          'python3',
-          [path.join(repo, 'benchmarks', 'ref_compare.py'), '--metal', '--models', ...models],
-          repo,
-          240_000
-        );
+        const refArgs = [path.join(repo, 'benchmarks', 'ref_compare.py')];
+        if (process.platform === 'darwin') refArgs.push('--metal');
+        refArgs.push('--models', ...models);
+        res = await runCmd(getPythonBin(), refArgs, repo, 240_000);
         summary = res.ok ? `Compared ${models.length} model(s) vs llama-server` : 'Reference comparison failed';
         if (!res.ok) this.recentErrors.unshift(`[ref_compare] ${res.stderr}`);
         return {
@@ -211,8 +214,8 @@ export class GeckoValidationService {
       }
 
       if (name === 'real_bench') {
-        res = await runCmd('python3', [path.join(repo, 'benchmarks', 'real_model_suite.py')], repo, 300_000);
-        summary = res.ok ? 'Real-model CPU/Metal vs llama-bench completed' : 'Real-model suite failed';
+        res = await runCmd(getPythonBin(), [path.join(repo, 'benchmarks', 'real_model_suite.py')], repo, 300_000);
+        summary = res.ok ? 'Real-model throughput suite vs llama-bench completed' : 'Real-model suite failed';
         if (!res.ok) this.recentErrors.unshift(`[real_bench] ${res.stderr}`);
         return {
           suite: 'real_bench',
@@ -224,7 +227,7 @@ export class GeckoValidationService {
         };
       }
 
-      res = await runCmd('python3', [path.join(repo, 'benchmarks', 'sql_eval.py')], repo, 240_000);
+      res = await runCmd(getPythonBin(), [path.join(repo, 'benchmarks', 'sql_eval.py')], repo, 240_000);
       summary = res.ok ? 'Isolated SQLite NL-to-SQL accuracy suite completed' : 'SQL evaluation suite failed';
       if (!res.ok) this.recentErrors.unshift(`[sql_eval] ${res.stderr}`);
       return {

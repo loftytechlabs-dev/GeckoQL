@@ -113,7 +113,10 @@ export async function registerGeckoqlIpcHandlers(mainWindow: BrowserWindow): Pro
 
   const compiler = new SqlCompilerPipeline(dbManager, schemaEngine, {
     generateSql: async ({ messages, intent, engine, modelOverride, providerId }) => {
-      const provider = inferenceService.getProvider(providerId);
+      let provider = inferenceService.getProvider(providerId);
+      if (!providerId && provider.kind === 'local_gecko' && !geckoRuntime.isInstalled()) {
+        provider = inferenceService.getProvider('local_llama');
+      }
       let modelName = modelOverride || provider.modelName || 'default';
 
       if (provider.kind === 'local_llama' || provider.kind === 'local_gecko') {

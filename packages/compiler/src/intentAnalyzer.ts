@@ -253,10 +253,14 @@ export function analyzeIntent(
     !entity?.columns.some((c) => c.name.toLowerCase() === rawGroupBy!.toLowerCase() && /text|char|string/i.test(c.type));
   const groupBy = isPureMetricBy ? undefined : rawGroupBy;
 
-  const metric = (
-    /\b(revenue|spending|spent|spend|sales|amount|price|salary|score|profit|cost|units?)\b/i.exec(question)?.[1] ||
+  const rawMetric = (
+    /\b(revenue|spending|spent|spend|sales|amount|price|salary|paid|pay|compensation|wages?|earnings?|score|profit|cost|units?)\b/i.exec(question)?.[1] ||
     /\b(total|orders?|count|average)\b/i.exec(question)?.[1]
   )?.toLowerCase();
+  const metric =
+    rawMetric && /^(paid|pay|compensation|wages?|earnings?)$/.test(rawMetric)
+      ? 'salary'
+      : rawMetric;
 
   const aggregation: QueryIntent['aggregation'] = /\b(average|avg)\b/i.test(question)
     ? 'avg'
